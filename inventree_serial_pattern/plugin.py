@@ -3,7 +3,9 @@
 Checks each new serial number against a regular expression held in the part
 parameter "Serial Number Pattern". A variant without its own pattern uses its
 template's pattern. A part with no pattern takes any serial number. The whole
-serial number must match. It changes no InvenTree code.
+serial number must match. A unit that keeps its serial number is not checked
+again, so it can still be edited after its part's pattern changes. It changes
+no InvenTree code.
 """
 
 import logging
@@ -55,12 +57,26 @@ def part_pattern(part, template):
     return None, None
 
 
+def keeps_serial(stock_item, serial):
+    """Return True if this is a saved unit whose serial number is not changing."""
+    if stock_item is None or not stock_item.pk:
+        return False
+    from stock.models import StockItem
+
+    saved = (
+        StockItem.objects.filter(pk=stock_item.pk)
+        .values_list('serial', flat=True)
+        .first()
+    )
+    return bool(saved) and saved.strip() == serial
+
+
 class SerialPatternPlugin(ValidationMixin, InvenTreePlugin):
     NAME = 'SerialPattern'
     SLUG = 'serial-pattern'
     TITLE = 'Serial Number Pattern'
     DESCRIPTION = 'Checks serial numbers against a regular expression set on each product'
-    VERSION = '0.1.0'
+    VERSION = '0.1.1'
     AUTHOR = 'HGM Automotive Electronics'
 
     def __init__(self):
@@ -72,6 +88,8 @@ class SerialPatternPlugin(ValidationMixin, InvenTreePlugin):
             pass
 
     def validate_serial_number(self, serial, part, stock_item=None, **kwargs):
+        if keeps_serial(stock_item, serial):
+            return None
         template = pattern_template()
         if template is None:
             return None
